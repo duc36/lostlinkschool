@@ -1,0 +1,543 @@
+// LostLink School — Prisma schema
+// PostgreSQL 17. Client được sinh vào src/generated/prisma (Prisma 7 style).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENUM
+// ─────────────────────────────────────────────────────────────
+
+enum Role {
+  STUDENT
+  TEACHER
+  SUPERVISOR
+  ADMIN
+}
+
+enum ItemKind {
+  LOST
+  FOUND
+}
+
+enum ItemStatus {
+  DRAFT
+  ACTIVE
+  MATCHED
+  CLAIMED
+  RETURNED
+  ARCHIVED
+  REJECTED
+}
+
+enum Category {
+  CALCULATOR
+  ELECTRONICS
+  STATIONERY
+  BOOK
+  CLOTHING
+  BOTTLE
+  BAG
+  KEY
+  CARD_ID
+  WALLET
+  JEWELRY
+  SPORTS
+  UMBRELLA
+  OTHER
+}
+
+enum ColorTag {
+  BLACK
+  WHITE
+  GRAY
+  RED
+  ORANGE
+  YELLOW
+  GREEN
+  BLUE
+  PURPLE
+  PINK
+  BROWN
+  MULTICOLOR
+}
+
+enum LocationType {
+  CLASSROOM
+  CORRIDOR
+  STAIRCASE
+  LAB
+  LIBRARY
+  CANTEEN
+  GYM
+  YARD
+  OFFICE
+  TOILET
+  GATE
+  PARKING
+  OTHER
+}
+
+enum MatchStatus {
+  SUGGESTED
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
+enum ClaimStatus {
+  PENDING
+  VERIFYING
+  APPROVED
+  REJECTED
+  HANDED_OVER
+  CANCELLED
+}
+
+enum StorageState {
+  WITH_FINDER
+  AT_OFFICE
+  RETURNED
+}
+
+enum NotificationType {
+  MATCH_SUGGESTED
+  MATCH_CONFIRMED
+  CLAIM_REQUESTED
+  CLAIM_APPROVED
+  CLAIM_REJECTED
+  CLAIM_HANDED_OVER
+  ITEM_RETURNED
+  ITEM_EXPIRING
+  BADGE_EARNED
+  SYSTEM
+}
+
+enum BadgeTier {
+  BRONZE
+  SILVER
+  GOLD
+  DIAMOND
+}
+
+// ─────────────────────────────────────────────────────────────
+// AUTH.JS
+// ─────────────────────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ─────────────────────────────────────────────────────────────
+// NGƯỜI DÙNG VÀ LỚP
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String?   @unique
+  emailVerified  DateTime?
+  image          String?
+  passwordHash   String?
+  role           Role      @default(STUDENT)
+  studentCode    String?   @unique
+  phone          String?
+  telegramChatId String?
+  locale         String    @default("vi")
+  points         Int       @default(0)
+  isActive       Boolean   @default(true)
+  lastSeenAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  classId String?
+  class   SchoolClass? @relation("ClassMembers", fields: [classId], references: [id], onDelete: SetNull)
+
+  homeroomOf     SchoolClass[]    @relation("Homeroom")
+  accounts       Account[]
+  sessions       Session[]
+  reportedItems  Item[]           @relation("Reporter")
+  receivedItems  Item[]           @relation("ReturnedTo")
+  claims         Claim[]          @relation("Claimant")
+  reviewedClaims Claim[]          @relation("ClaimReviewer")
+  decidedMatches MatchCandidate[] @relation("MatchDecider")
+  notifications  Notification[]
+  goodDeeds      GoodDeed[]
+  badges         UserBadge[]
+  auditLogs      AuditLog[]
+  createdQrCodes QrCode[]
+
+  @@index([role])
+  @@index([classId])
+  @@index([points(sort: Desc)])
+  @@map("users")
+}
+
+model SchoolClass {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  grade     Int
+  createdAt DateTime @default(now())
+
+  homeroomTeacherId String?
+  homeroomTeacher   User?   @relation("Homeroom", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
+
+  members User[] @relation("ClassMembers")
+
+  @@index([grade])
+  @@map("school_classes")
+}
+
+// ─────────────────────────────────────────────────────────────
+// VỊ TRÍ VÀ QR
+// ─────────────────────────────────────────────────────────────
+
+model Location {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  type        LocationType @default(CLASSROOM)
+  building    String?
+  floor       Int?
+  description String?
+  mapX        Float?
+  mapY        Float?
+  isHotspot   Boolean      @default(false)
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  qrCodes    QrCode[]
+  items      Item[]   @relation("ItemLocation")
+  storedHere Item[]   @relation("StorageLocation")
+
+  @@index([type])
+  @@index([building, floor])
+  @@map("locations")
+}
+
+model QrCode {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  label         String?
+  scanCount     Int       @default(0)
+  lastScannedAt DateTime?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  createdById String?
+  createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([locationId])
+  @@map("qr_codes")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ITEM
+// ─────────────────────────────────────────────────────────────
+
+model Item {
+  id       String     @id @default(cuid())
+  publicId String     @unique
+  kind     ItemKind
+  status   ItemStatus @default(ACTIVE)
+
+  title               String
+  category            Category  @default(OTHER)
+  colorTag            ColorTag?
+  brand               String?
+  description         String
+  distinguishingMarks String?
+  approximateValue    Int?
+  isSensitive         Boolean   @default(false)
+
+  locationId   String?
+  location     Location? @relation("ItemLocation", fields: [locationId], references: [id], onDelete: SetNull)
+  locationNote String?
+  occurredAt   DateTime
+
+  reporterId   String?
+  reporter     User?   @relation("Reporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  contactName  String
+  contactClass String?
+  contactPhone String?
+  contactEmail String?
+
+  storageState      StorageState @default(WITH_FINDER)
+  holderName        String?
+  holderContact     String?
+  storageLocationId String?
+  storageLocation   Location?    @relation("StorageLocation", fields: [storageLocationId], references: [id], onDelete: SetNull)
+  storageNote       String?
+
+  searchText String   @default("")
+  keywords   String[] @default([])
+
+  viewCount    Int       @default(0)
+  resolvedAt   DateTime?
+  returnedToId String?
+  returnedTo   User?     @relation("ReturnedTo", fields: [returnedToId], references: [id], onDelete: SetNull)
+  expiresAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  images         ItemImage[]
+  matchesAsLost  MatchCandidate[] @relation("LostSide")
+  matchesAsFound MatchCandidate[] @relation("FoundSide")
+  claims         Claim[]
+  goodDeeds      GoodDeed[]
+
+  @@index([kind, status, createdAt(sort: Desc)])
+  @@index([category])
+  @@index([colorTag])
+  @@index([locationId])
+  @@index([occurredAt])
+  @@index([reporterId])
+  @@map("items")
+}
+
+model ItemImage {
+  id          String   @id @default(cuid())
+  itemId      String
+  url         String
+  width       Int?
+  height      Int?
+  blurDataUrl String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@map("item_images")
+}
+
+// ─────────────────────────────────────────────────────────────
+// GHÉP NỐI
+// ─────────────────────────────────────────────────────────────
+
+model MatchCandidate {
+  id        String      @id @default(cuid())
+  score     Float
+  breakdown Json
+  status    MatchStatus @default(SUGGESTED)
+
+  lostItemId  String
+  lostItem    Item   @relation("LostSide", fields: [lostItemId], references: [id], onDelete: Cascade)
+  foundItemId String
+  foundItem   Item   @relation("FoundSide", fields: [foundItemId], references: [id], onDelete: Cascade)
+
+  decidedById String?
+  decidedBy   User?     @relation("MatchDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+  notifiedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([lostItemId, foundItemId])
+  @@index([status, score(sort: Desc)])
+  @@index([lostItemId])
+  @@index([foundItemId])
+  @@map("match_candidates")
+}
+
+// ─────────────────────────────────────────────────────────────
+// NHẬN LẠI ĐỒ
+// ─────────────────────────────────────────────────────────────
+
+model Claim {
+  id     String      @id @default(cuid())
+  status ClaimStatus @default(PENDING)
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  claimantId String
+  claimant   User   @relation("Claimant", fields: [claimantId], references: [id], onDelete: Cascade)
+
+  message      String?
+  answers      Json     @default("[]")
+  evidenceUrls String[] @default([])
+
+  handoverCode    String?
+  reviewedById    String?
+  reviewedBy      User?     @relation("ClaimReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt      DateTime?
+  handedOverAt    DateTime?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([itemId, status])
+  @@index([claimantId])
+  @@index([status])
+  @@map("claims")
+}
+
+// ─────────────────────────────────────────────────────────────
+// THÔNG BÁO
+// ─────────────────────────────────────────────────────────────
+
+model Notification {
+  id     String           @id @default(cuid())
+  userId String
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type   NotificationType
+  title  String
+  body   String
+  url    String?
+  meta   Json?
+
+  isRead       Boolean   @default(false)
+  readAt       DateTime?
+  channelsSent String[]  @default([])
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// ─────────────────────────────────────────────────────────────
+// GAMIFICATION
+// ─────────────────────────────────────────────────────────────
+
+model GoodDeed {
+  id     String  @id @default(cuid())
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemId String?
+  item   Item?   @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  points Int
+  reason String
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("good_deeds")
+}
+
+model Badge {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  name        String
+  description String
+  icon        String
+  tier        BadgeTier @default(BRONZE)
+  threshold   Int       @default(1)
+  metric      String    @default("returned_count")
+
+  users UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id       String   @id @default(cuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badgeId  String
+  badge    Badge    @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  earnedAt DateTime @default(now())
+
+  @@unique([userId, badgeId])
+  @@index([userId])
+  @@map("user_badges")
+}
+
+// ─────────────────────────────────────────────────────────────
+// VẬN HÀNH
+// ─────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id        String  @id @default(cuid())
+  actorId   String?
+  actor     User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  before    Json?
+  after     Json?
+  ip        String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model SurveyResponse {
+  id              String   @id @default(cuid())
+  respondentClass String
+  grade           Int
+  lostCount       Int
+  lostCategories  String[] @default([])
+  lostLocations   String[] @default([])
+  recoveredCount  Int      @default(0)
+  comment         String?
+  createdAt       DateTime @default(now())
+
+  @@index([grade])
+  @@map("survey_responses")
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}

@@ -1,0 +1,21 @@
+node_modules
+.next
+out
+build
+.env
+.env*.local
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel
+next-env.d.ts
+/src/generated
+/public/uploads/*
+!/public/uploads/.gitkeep
+/test-results
+/playwright-report
+/coverage
+tsconfig.tsbuildinfo
+
+# Ảnh chụp màn hình do script tạm sinh ra
+/screenshots
