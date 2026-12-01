@@ -16,6 +16,8 @@
  * đổi kích thước khung nhìn không phải tính lại gì cả.
  */
 
+'use client'
+
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'motion/react'
@@ -38,14 +40,37 @@ export type MapPoint = {
   foundCount: number
 }
 
-/** Khối nhà vẽ nền, toạ độ theo cùng hệ phần trăm với điểm. */
-const BUILDINGS = [
-  { id: 'A', label: 'Toà A — Khối phòng học', x: 8, y: 8, w: 32, h: 28 },
-  { id: 'B', label: 'Toà B — Khối chuyên và Tin học', x: 48, y: 8, w: 34, h: 28 },
-  { id: 'C', label: 'Thư viện và Căn tin', x: 32, y: 40, w: 46, h: 20 },
-  { id: 'D', label: 'Nhà thi đấu', x: 70, y: 62, w: 22, h: 16 },
-  { id: 'Y', label: 'Sân trường', x: 22, y: 60, w: 42, h: 24 },
-  { id: 'P', label: 'Nhà xe', x: 6, y: 68, w: 18, h: 20 },
+type BuildingZone = {
+  id: string
+  label: string
+  x: number
+  y: number
+  w: number
+  h: number
+  kind: 'gate' | 'building' | 'yard' | 'garden' | 'parking'
+}
+
+/** Sơ đồ mặt bằng trường theo bản vẽ thực tế (hệ toạ độ 0-100). */
+const BUILDINGS: BuildingZone[] = [
+  // Hàng trên cùng
+  { id: 'GATE', label: 'Cổng chính', x: 32, y: 4, w: 22, h: 6.5, kind: 'gate' },
+  { id: 'GARDEN_TOP', label: 'Vườn', x: 52, y: 15, w: 18, h: 12, kind: 'garden' },
+  { id: 'PARKING_TR', label: 'Nhà xe', x: 75, y: 15, w: 10, h: 16, kind: 'parking' },
+
+  // Cánh trái
+  { id: 'B', label: 'Nhà B', x: 14, y: 31, w: 18, h: 12, kind: 'building' },
+  { id: 'GARDEN_LEFT', label: 'Vườn', x: 12, y: 49, w: 16, h: 12, kind: 'garden' },
+  { id: 'PARKING_BL', label: 'Nhà xe', x: 2, y: 63, w: 8, h: 17, kind: 'parking' },
+
+  // Khu trung tâm
+  { id: 'YARD', label: 'Sân trường', x: 31, y: 45, w: 23, h: 25, kind: 'yard' },
+  { id: 'A', label: 'Nhà A', x: 32, y: 74, w: 17, h: 12, kind: 'building' },
+
+  // Cánh phải & góc dưới phải
+  { id: 'C', label: 'Nhà C', x: 58, y: 34, w: 22, h: 12, kind: 'building' },
+  { id: 'D', label: 'Nhà D', x: 58, y: 61, w: 22, h: 10, kind: 'building' },
+  { id: 'PARKING_BR', label: 'Nhà xe', x: 63, y: 77, w: 16, h: 11, kind: 'parking' },
+  { id: 'GYM', label: 'Nhà đa năng', x: 83, y: 68, w: 15, h: 22, kind: 'building' },
 ]
 
 export function CampusMap({ points, focusId }: { points: MapPoint[]; focusId?: string }) {
@@ -89,16 +114,28 @@ export function CampusMap({ points, focusId }: { points: MapPoint[]; focusId?: s
 
         <div className="glass bg-grid-sm relative overflow-hidden rounded-3xl p-4">
           <svg
-            viewBox="0 0 100 100"
+            viewBox="0 0 100 96"
             preserveAspectRatio="xMidYMid meet"
-            className="aspect-[4/3] w-full"
+            className="aspect-[100/96] w-full"
             role="img"
             aria-label="Sơ đồ mặt bằng trường với các điểm thất lạc"
           >
             <defs>
               <linearGradient id="buildingFill" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="currentColor" stopOpacity="0.1" />
-                <stop offset="100%" stopColor="currentColor" stopOpacity="0.03" />
+                <stop offset="0%" stopColor="currentColor" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="currentColor" stopOpacity="0.05" />
+              </linearGradient>
+              <linearGradient id="yardFill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.1" />
+                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.03" />
+              </linearGradient>
+              <linearGradient id="gardenFill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#34d399" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#34d399" stopOpacity="0.04" />
+              </linearGradient>
+              <linearGradient id="parkingFill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.12" />
+                <stop offset="100%" stopColor="#94a3b8" stopOpacity="0.04" />
               </linearGradient>
               <radialGradient id="heat">
                 <stop offset="0%" stopColor="#f97316" stopOpacity="0.55" />
@@ -107,32 +144,93 @@ export function CampusMap({ points, focusId }: { points: MapPoint[]; focusId?: s
               </radialGradient>
             </defs>
 
-            {/* Khối nhà */}
-            {BUILDINGS.map((building) => (
-              <g key={building.id} className="text-[var(--fg)]">
-                <rect
-                  x={building.x}
-                  y={building.y}
-                  width={building.w}
-                  height={building.h}
-                  rx="2"
-                  fill="url(#buildingFill)"
-                  stroke="currentColor"
-                  strokeOpacity="0.16"
-                  strokeWidth="0.3"
-                />
-                <text
-                  x={building.x + 1.5}
-                  y={building.y + 3}
-                  fontSize="1.9"
-                  fill="currentColor"
-                  fillOpacity="0.42"
-                  className="font-medium"
-                >
-                  {building.label}
-                </text>
-              </g>
-            ))}
+            {/* Các khu vực và khối nhà */}
+            {BUILDINGS.map((zone) => {
+              const fillUrl =
+                zone.kind === 'yard'
+                  ? 'url(#yardFill)'
+                  : zone.kind === 'garden'
+                    ? 'url(#gardenFill)'
+                    : zone.kind === 'parking'
+                      ? 'url(#parkingFill)'
+                      : 'url(#buildingFill)'
+
+              const strokeColor =
+                zone.kind === 'yard'
+                  ? '#38bdf8'
+                  : zone.kind === 'garden'
+                    ? '#34d399'
+                    : 'currentColor'
+
+              const isNarrowVertical = zone.w < 12 && zone.h > 14
+
+              return (
+                <g key={zone.id} className="text-[var(--fg)]">
+                  <rect
+                    x={zone.x}
+                    y={zone.y}
+                    width={zone.w}
+                    height={zone.h}
+                    rx={zone.kind === 'yard' ? 3.5 : 1.8}
+                    fill={fillUrl}
+                    stroke={strokeColor}
+                    strokeOpacity={zone.kind === 'building' ? 0.26 : 0.32}
+                    strokeWidth={zone.kind === 'gate' ? 0.45 : 0.35}
+                    strokeDasharray={zone.kind === 'garden' ? '1.2 0.9' : undefined}
+                  />
+                  {isNarrowVertical ? (
+                    <text
+                      x={zone.x + zone.w / 2}
+                      y={zone.y + zone.h / 2}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize="1.9"
+                      fill="currentColor"
+                      fillOpacity="0.65"
+                      className="font-medium"
+                    >
+                      <tspan x={zone.x + zone.w / 2} dy="-1.1">
+                        Nhà
+                      </tspan>
+                      <tspan x={zone.x + zone.w / 2} dy="2.4">
+                        xe
+                      </tspan>
+                    </text>
+                  ) : zone.id === 'GYM' ? (
+                    <text
+                      x={zone.x + zone.w / 2}
+                      y={zone.y + zone.h / 2}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize="2.1"
+                      fill="currentColor"
+                      fillOpacity="0.72"
+                      className="font-medium"
+                    >
+                      <tspan x={zone.x + zone.w / 2} dy="-1.2">
+                        Nhà đa
+                      </tspan>
+                      <tspan x={zone.x + zone.w / 2} dy="2.6">
+                        năng
+                      </tspan>
+                    </text>
+                  ) : (
+                    <text
+                      x={zone.x + zone.w / 2}
+                      y={zone.y + zone.h / 2}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={zone.kind === 'yard' ? '2.4' : '2.1'}
+                      fill="currentColor"
+                      fillOpacity={zone.kind === 'building' || zone.kind === 'gate' ? 0.75 : 0.6}
+                      className="font-medium"
+                    >
+                      {zone.label}
+                    </text>
+                  )}
+                </g>
+              )
+            })}
 
             {/* Vùng nhiệt — vẽ trước để nằm dưới các chấm */}
             {points
